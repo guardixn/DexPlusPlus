@@ -35,7 +35,9 @@ end
 local function main()
 	local SaveInstance = {}
 	local window, ListFrame
-	local fileName = "Place_"..game.PlaceId.."_"..game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId).Name.."_{TIMESTAMP}"
+	local marketplace = game:GetService("MarketplaceService")
+	local s, info = pcall(marketplace.GetProductInfo, marketplace, game.PlaceId)
+	local fileName = "Place_"..(s and type(info) == "table" and info.Name or game.PlaceId).."_{TIMESTAMP}"
 	local Saving = false
 	
 	local SaveInstanceArgs = {

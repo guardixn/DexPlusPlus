@@ -187,6 +187,7 @@ Main = (function()
 	Main.GitName = "AZYsGithub"
 	Main.RepoName = "DexPlusPlus"
 	Main.GitRepoName = Main.GitName.."/"..Main.RepoName
+	Main.ModuleRepoNames = {Main.GitRepoName, "guardixn/DexPlusPlus"} -- Tried in order when loading external modules
 
 	Main.DisplayOrders = {
 		SideWindow = 8,
@@ -321,8 +322,27 @@ Main = (function()
 	end
 
 	Main.Error = function(str)
+		str = tostring(str)
+		warn("DEX ERROR: "..str)
+
+		-- Put the message on the intro, the executor console is usually closed
+		local intro = Main.Intro
+		if intro and intro.Object.Parent then
+			intro.Close = function() end
+			local holder = intro.Object.Main.Holder
+			local statusText = holder.StatusText
+			statusText.TextWrapped = true
+			statusText.TextTruncate = Enum.TextTruncate.AtEnd
+			statusText.TextYAlignment = Enum.TextYAlignment.Top
+			statusText.TextColor3 = Color3.new(1,0.3,0.3)
+			statusText.Position = UDim2.new(0,20,0,90)
+			statusText.Size = UDim2.new(1,-40,0,100)
+			statusText.Text = "Error: "..str
+			holder.ProgressBar.Visible = false
+		end
+
 		if rconsoleprint then
-			rconsoleprint("DEX ERROR: "..tostring(str).."\n")
+			rconsoleprint("DEX ERROR: "..str.."\n")
 			wait(9e9)
 		else
 			error(str)
@@ -335,42 +355,28 @@ Main = (function()
 
 			if EmbeddedModules then -- Offline Modules
 				control = EmbeddedModules[name]()
-
-				-- TODO: Remove when open source
-				if gethsfuncs then
-					control = _G.moduleData
-				end
-
 				if not control then Main.Error("Missing Embedded Module: "..name) end
 			else
-				-- Get hash data
-				local hashs = Main.ModuleHashData
-				if not hashs then
-					local s,hashDataStr = pcall(oldgame.HttpGet, game, "https://api.github.com/repos/"..Main.GitRepoName.."/ModuleHashs.dat")
-					if not s then Main.Error("Failed to get module hashs") end
-
-					local s,hashData = pcall(service.HttpService.JSONDecode,service.HttpService,hashDataStr)
-					if not s then Main.Error("Failed to decode module hash JSON") end
-
-					hashs = hashData
-					Main.ModuleHashData = hashs
-				end
-
-				-- Check if local copy exists with matching hashs
-				local hashfunc = (syn and syn.crypt.hash) or function() return "" end
 				local filePath = "dex/ModuleCache/"..name..".lua"
-				local s,moduleStr = pcall(env.readfile,filePath)
-
-				if s and hashfunc(moduleStr) == hashs[name] then
-					control = loadstring(moduleStr)()
-				else
-					-- Download and cache
-					local s,moduleStr = pcall(oldgame.HttpGet, game, "https://api.github.com/repos/"..Main.GitRepoName.."/Modules/"..name..".lua")
-					if not s then Main.Error("Failed to get external module data of "..name) end
-
-					env.writefile(filePath,moduleStr)
-					control = loadstring(moduleStr)()
+				local moduleStr
+				for _, repoName in pairs(Main.ModuleRepoNames) do
+					local s,data = pcall(oldgame.HttpGet, game, "https://raw.githubusercontent.com/"..repoName.."/main/modules/"..name..".lua")
+					if s and data and loadstring(data) then
+						moduleStr = data
+						break
+					end
 				end
+
+				if moduleStr then
+					if env.writefile then env.writefile(filePath,moduleStr) end
+				else
+					-- GitHub down or returned an error page, use the cached copy
+					local s,cached = pcall(env.readfile,filePath)
+					if not s or not cached or cached == "" then Main.Error("Failed to get external module data of "..name) end
+					moduleStr = cached
+				end
+
+				control = loadstring(moduleStr)()
 			end
 
 			Main.AppControls[name] = control
@@ -481,10 +487,34 @@ Main = (function()
 			--warn("No built-in saveinstance exists, using SynSaveInstance and wrapper...")
 			if game:GetService("RunService"):IsStudio() then return function() error("Cannot run in Roblox Studio!") end end
 			local Params = {
-				RepoURL = "https://raw.githubusercontent.com/luau/SynSaveInstance/main/",
-				SSI = "saveinstance",
+				RepoURL = "https://codeberg.org/phoriah/UniversalSynSaveInstance/raw/branch/main/",
+				BackupURL = "https://raw.githubusercontent.com/luau/UniversalSynSaveInstance/main/",
+				USSI = "saveinstance",
+				Extension = ".luau",
+				USSI_FOLDER = "ussi_cache/",
 			}
-			local synsaveinstance = loadstring(oldgame:HttpGet(Params.RepoURL .. Params.SSI .. ".luau", true), Params.SSI)()
+			local Cache = Params.USSI_FOLDER .. Params.USSI .. Params.Extension
+
+			local function fetch(url)
+				local ok, src = pcall(oldgame.HttpGet, oldgame, url .. Params.USSI .. Params.Extension, true)
+				return ok and src and src ~= "" and loadstring(src, Params.USSI), src
+			end
+
+			local fn, src = fetch(Params.RepoURL)
+			if not fn and Params.BackupURL then
+				fn, src = fetch(Params.BackupURL)
+			end
+
+			if fn then
+				pcall(makefolder, Params.USSI_FOLDER)
+				pcall(writefile, Cache, src)
+			else
+				-- Every source is down, use the last cached copy
+				local ok, cached = pcall(readfile, Cache)
+				fn = ok and cached and cached ~= "" and loadstring(cached, Params.USSI)
+			end
+
+			local synsaveinstance = assert(fn, "Failed to load " .. Params.USSI)()
 		
 			local function wrappedsaveinstance(obj, filepath, options)
 				options["FilePath"] = filepath
@@ -1530,6 +1560,7 @@ Main = (function()
 
 		-- Load Lib
 		local intro = Main.CreateIntro("Initializing Library")
+		Main.Intro = intro
 		Lib = Main.LoadModule("Lib")
 		Lib.FastWait()
 
@@ -1678,6 +1709,7 @@ Main = (function()
 end)()
 
 -- Start
-Main.Init()
+local initOk, initErr = pcall(Main.Init)
+if not initOk then Main.Error(initErr) end
 
 --for i,v in pairs(Main.MissingEnv) do print(i,v) end

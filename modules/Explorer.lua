@@ -38,6 +38,8 @@ local function main()
 	local expanded
 	local entryTemplate,treeFrame,toolBar,descendantAddedCon,descendantRemovingCon,itemChangedCon
 	local ffa = game.FindFirstAncestorWhichIsA
+	-- game may be a cloneref proxy that doesn't hash like the reference Roblox returns for parents, so key the root by that one
+	local rootObj = ffa(workspace,"Instance") or game
 	local getDescendants = game.GetDescendants
 	local getTextSize = service.TextService.GetTextSize
 	local updateDebounce,refreshDebounce = false,false
@@ -422,7 +424,7 @@ local function main()
 			end
 		end
 
-		recur(nodes[game],1)
+		recur(nodes[rootObj],1)
 
 		-- Nil Instances
 		if env.getnilinstances then
@@ -445,7 +447,7 @@ local function main()
 		if Explorer.Dragging then return end
 		for i,v in next, selection.List do
 			local Obj = v.Obj
-			if Obj.Parent == game or Obj:IsA("Player") then
+			if Obj.Parent == rootObj or Obj:IsA("Player") then
 				return
 			end
 		end
@@ -1701,7 +1703,7 @@ local function main()
 		local formatLuaString = Lib.FormatLuaString
 
 		while curObj do
-			if curObj == game then
+			if curObj == rootObj then
 				path = "game"..path
 				break
 			end
@@ -1723,7 +1725,7 @@ local function main()
 					local parCh = getCh(parObj)
 					local fcInd = tableFind(parCh,curObj)
 					indexName = ":GetChildren()["..fcInd.."]"
-				elseif parObj == game and API.Classes[className] and API.Classes[className].Tags.Service then
+				elseif parObj == rootObj and API.Classes[className] and API.Classes[className].Tags.Service then
 					indexName = ':GetService("'..className..'")'
 				end
 			elseif parObj == nil then
@@ -2184,7 +2186,7 @@ return search]==]
 
 			if searchFunc then
 				local start = tick()
-				searchFunc(nodes[game])
+				searchFunc(nodes[rootObj])
 				searchFunc(nilNode)
 				--warn(tick()-start)
 			end
@@ -2559,8 +2561,8 @@ return search]==]
 		autoUpdateSearch = Settings.Explorer.AutoUpdateSearch
 
 		-- Fill in nodes
-		nodes[game] = {Obj = game}
-		expanded[nodes[game]] = true
+		nodes[rootObj] = {Obj = rootObj}
+		expanded[nodes[rootObj]] = true
 
 		-- Nil Instances
 		if env.getnilinstances then
@@ -2569,7 +2571,7 @@ return search]==]
 
 		Explorer.SetupConnections()
 
-		local insts = getDescendants(game)
+		local insts = getDescendants(rootObj)
 		if Main.Elevated then
 			for i = 1,#insts do
 				local obj = insts[i]
